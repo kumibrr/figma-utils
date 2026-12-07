@@ -122,8 +122,6 @@ export async function readSnapshot(): Promise<Snapshot> {
   }
 
   return {
-    fileName: figma.root.name,
-    userName: figma.currentUser?.name ?? null,
     collections: collections.map((collection) => ({
       id: collection.id,
       name: collection.name,

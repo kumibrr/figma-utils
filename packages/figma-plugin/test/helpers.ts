@@ -27,8 +27,6 @@ export const variable = (
 
 /** Fills each collection's variableIds from the variables, in order, when left empty. */
 export const snapshot = (collections: SnapshotCollection[], variables: SnapshotVariable[]): Snapshot => ({
-  fileName: 'Test file',
-  userName: 'Ada',
   collections: collections.map((c) =>
     c.variableIds.length > 0 ? c : { ...c, variableIds: variables.filter((v) => v.collectionId === c.id).map((v) => v.id) },
   ),

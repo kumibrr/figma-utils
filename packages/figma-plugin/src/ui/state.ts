@@ -147,17 +147,17 @@ export function parseBaseFontSize(text: string): number | null {
 export const baseFontSizeExample = (baseFontSize: number): string =>
   `A 14px font size exports as ${pxToRem(14, baseFontSize)}rem.`;
 
-export type TokenField = { mode: 'saved' } | { mode: 'entering'; draft: string; canCancel: boolean };
+export type TokenField = { mode: 'connected' } | { mode: 'entering'; draft: string; canCancel: boolean };
 
 export const initialTokenField = (hasToken: boolean): TokenField =>
-  hasToken ? { mode: 'saved' } : { mode: 'entering', draft: '', canCancel: false };
+  hasToken ? { mode: 'connected' } : { mode: 'entering', draft: '', canCancel: false };
 
-/** Replacing shows an empty field; the saved token stays until a new one is submitted. */
+/** Keep the current connection until GitHub accepts the new token. */
 export const startReplace = (): TokenField => ({ mode: 'entering', draft: '', canCancel: true });
 
-export const cancelReplace = (): TokenField => ({ mode: 'saved' });
+export const cancelReplace = (): TokenField => ({ mode: 'connected' });
 
-export const tokenToSave = (field: TokenField): string | null =>
+export const tokenToConnect = (field: TokenField): string | null =>
   field.mode === 'entering' && field.draft.trim() !== '' ? field.draft.trim() : null;
 
 export const isNewBranch = (branches: string[], input: string): boolean =>

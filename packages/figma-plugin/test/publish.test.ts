@@ -26,7 +26,7 @@ const files = [
   { path: 'primitives.json', json: '{}\n' },
   { path: '$themes.json', json: '[]\n' },
 ];
-const input = { files, fileName: 'Design System', userName: 'Ada', now };
+const input = { files, now };
 
 const baseRoutes = (overrides: Record<string, Route> = {}): Record<string, Route> => ({
   [`GET ${R}/git/ref/heads/main`]: () => [200, { object: { sha: 'base-commit' } }],
@@ -110,6 +110,19 @@ describe('publish', () => {
       title: 'chore(tokens): export from Figma',
       head: 'styles/figma-export-20260923-143012',
       base: 'main',
+      body: [
+        'Exported design tokens from Figma with TokenSync.',
+        '',
+        '**Added**',
+        '- `tokens/$themes.json`',
+        '',
+        '**Modified**',
+        '- `tokens/primitives.json`',
+        '',
+        '**Removed**',
+        '- `tokens/old.json`',
+        '',
+      ].join('\n'),
     });
   });
 
@@ -179,33 +192,7 @@ describe('publish', () => {
 });
 
 describe('prBody', () => {
-  it('names the file, the exporter and the changes', () => {
-    expect(
-      prBody(input, [
-        { filename: 'tokens/a.json', status: 'added' },
-        { filename: 'tokens/b.json', status: 'modified' },
-        { filename: 'tokens/c.json', status: 'removed' },
-      ]),
-    ).toBe(
-      [
-        'Exported from the Figma file **Design System** by Ada with TokenSync.',
-        '',
-        '**Added**',
-        '- `tokens/a.json`',
-        '',
-        '**Modified**',
-        '- `tokens/b.json`',
-        '',
-        '**Removed**',
-        '- `tokens/c.json`',
-        '',
-      ].join('\n'),
-    );
-  });
-
-  it('handles an unknown exporter', () => {
-    expect(prBody({ ...input, userName: null }, [])).toBe(
-      'Exported from the Figma file **Design System** by an unknown user with TokenSync.\n',
-    );
+  it('omits empty change sections', () => {
+    expect(prBody([])).toBe('Exported design tokens from Figma with TokenSync.\n');
   });
 });

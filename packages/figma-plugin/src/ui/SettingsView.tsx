@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { createBranch, listBranches, listRepos, ownersOf, reposOf, type Repo } from '../github/browse';
+import { ownersOf, reposOf, type Repo } from '../github/browse';
 import type { SizeUnit } from '../core/tokens';
-import { createClient, type GitHubClient } from '../github/client';
-import { checkSettings, normalizeSettings, validateSettings } from '../github/settings';
+import { normalizeSettings, validateSettings } from '../github/settings';
 import type { Prefs } from '../shared/messages';
 import { Spinner } from './icons';
 import { call } from './rpc';
@@ -16,15 +15,20 @@ import {
   isNewBranch,
   parseBaseFontSize,
   startReplace,
-  tokenToSave,
+  tokenToConnect,
   type TokenField,
 } from './state';
 
 const TOKEN_HELP_URL = 'https://github.com/settings/personal-access-tokens/new';
+const PRIVACY_URL = 'https://github.com/kumibrr/figma-utils/blob/main/packages/figma-plugin/README.md#privacy';
 
-type Props = { prefs: Prefs; onPrefs: (prefs: Prefs) => void; onDone: () => void };
+type Props = {
+  prefs: Prefs;
+  onPrefs: (changes: Partial<Prefs>) => void;
+  onDone: () => void;
+};
 type List<T> = { kind: 'idle' } | { kind: 'loading' } | { kind: 'ready'; items: T[] } | { kind: 'error'; message: string };
-type Status = { kind: 'idle' } | { kind: 'checking' } | { kind: 'error'; messages: string[] };
+type Status = { kind: 'idle' } | { kind: 'checking' } | { kind: 'forgetting' } | { kind: 'error'; messages: string[] };
 
 const message = (error: unknown) => errorBanner(error).text;
 
@@ -40,7 +44,6 @@ export function SettingsView({ prefs, onPrefs, onDone }: Props) {
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const [fontSize, setFontSize] = useState(String(prefs.baseFontSize));
 
-  const client = useRef<GitHubClient | null>(null);
   // Only the latest branch request may update the list.
   const branchRequest = useRef(0);
 
@@ -49,7 +52,12 @@ export function SettingsView({ prefs, onPrefs, onDone }: Props) {
   const ownerRepos = owner ? reposOf(repoList, owner) : [];
   const selected = ownerRepos.find((candidate) => candidate.name === repo) ?? null;
   const branchNames = branches.kind === 'ready' ? branches.items : [];
-  const locked = token.mode === 'entering' || repos.kind !== 'ready';
+  const connecting = token.mode === 'entering' && repos.kind === 'loading';
+  const saving = status.kind === 'checking';
+  const forgetting = status.kind === 'forgetting';
+  const credentialBusy = saving || forgetting || repos.kind === 'loading';
+  const locked = saving || forgetting || token.mode === 'entering' || repos.kind !== 'ready';
+  const canSave = !locked && selected !== null && branches.kind === 'ready';
 
   /** Saved on its own, so exporting to this computer doesn't need GitHub set up. */
   async function onSizeUnit(value: SizeUnit) {
@@ -58,7 +66,7 @@ export function SettingsView({ prefs, onPrefs, onDone }: Props) {
     }
     try {
       await call('saveSizeUnit', value);
-      onPrefs({ ...prefs, sizeUnit: value });
+      onPrefs({ sizeUnit: value });
     } catch (error) {
       setStatus({ kind: 'error', messages: [message(error)] });
     }
@@ -72,7 +80,7 @@ export function SettingsView({ prefs, onPrefs, onDone }: Props) {
     }
     try {
       await call('saveBaseFontSize', value);
-      onPrefs({ ...prefs, baseFontSize: value });
+      onPrefs({ baseFontSize: value });
     } catch (error) {
       setStatus({ kind: 'error', messages: [message(error)] });
     }
@@ -92,20 +100,18 @@ export function SettingsView({ prefs, onPrefs, onDone }: Props) {
     const request = ++branchRequest.current;
     setBranches({ kind: 'loading' });
     try {
-      const items = await listBranches(client.current!, target.owner, target.name);
+      const items = await call('listGitHubBranches', target.owner, target.name);
       if (request === branchRequest.current) setBranches({ kind: 'ready', items });
     } catch (error) {
       if (request === branchRequest.current) setBranches({ kind: 'error', message: message(error) });
     }
   }
 
-  /** Lists repositories with `token` and picks up the current (or saved) choices. */
-  async function loadRepos(token: string): Promise<boolean> {
+  /** Loads repositories with the saved or replacement token, then restores the destination choices. */
+  async function loadRepos(draft?: string): Promise<boolean> {
     setRepos({ kind: 'loading' });
-    const next = createClient(token);
     try {
-      const items = await listRepos(next);
-      client.current = next;
+      const items = draft === undefined ? await call('listGitHubRepos') : await call('connectGitHub', draft);
       setRepos({ kind: 'ready', items });
 
       const current = owner && repo ? { repository: `${owner}/${repo}`, base, folder } : prefs.settings;
@@ -118,6 +124,7 @@ export function SettingsView({ prefs, onPrefs, onDone }: Props) {
         setBase(pick.missing === null && current ? current.base : target.defaultBranch);
         void loadBranches(target);
       } else {
+        branchRequest.current++;
         setBranches({ kind: 'idle' });
       }
       return true;
@@ -128,34 +135,40 @@ export function SettingsView({ prefs, onPrefs, onDone }: Props) {
   }
 
   useEffect(() => {
-    if (prefs.hasToken) {
-      void call('getToken').then((stored) => {
-        if (stored) void loadRepos(stored);
-        else setToken(initialTokenField(false));
-      });
-    }
+    if (prefs.hasToken) void loadRepos();
   }, []);
 
   async function onContinue() {
-    const draft = tokenToSave(token);
+    if (connecting) return;
+    const draft = tokenToConnect(token);
     if (!draft) {
       setRepos({ kind: 'error', message: 'Enter a token.' });
       return;
     }
     if (await loadRepos(draft)) {
-      await call('saveToken', draft);
-      onPrefs({ ...prefs, hasToken: true });
-      setToken({ mode: 'saved' });
+      onPrefs({ hasToken: true });
+      setToken({ mode: 'connected' });
     }
   }
 
   function onKeepToken() {
     setToken(cancelReplace());
     // The previous lists are still in state unless the rejected draft replaced them.
-    if (repos.kind !== 'ready') {
-      void call('getToken').then((stored) => {
-        if (stored) void loadRepos(stored);
-      });
+    if (repos.kind !== 'ready') void loadRepos();
+  }
+
+  async function onForgetToken() {
+    setStatus({ kind: 'forgetting' });
+    try {
+      await call('forgetGitHubToken');
+      branchRequest.current++;
+      setBranches({ kind: 'idle' });
+      setRepos({ kind: 'idle' });
+      setToken(initialTokenField(false));
+      onPrefs({ hasToken: false });
+      setStatus({ kind: 'idle' });
+    } catch (error) {
+      setStatus({ kind: 'error', messages: [message(error)] });
     }
   }
 
@@ -176,11 +189,8 @@ export function SettingsView({ prefs, onPrefs, onDone }: Props) {
 
   async function onSave(event: Event) {
     event.preventDefault();
-    if (locked || !owner || !selected) {
-      setStatus({ kind: 'error', messages: ['Pick a repository.'] });
-      return;
-    }
-    const settings = normalizeSettings({ repository: `${owner}/${selected.name}`, base, folder });
+    if (!canSave || !selected) return;
+    const settings = normalizeSettings({ repository: `${selected.owner}/${selected.name}`, base, folder });
     const problems = validateSettings(settings);
     if (problems.length > 0) {
       setStatus({ kind: 'error', messages: problems });
@@ -189,12 +199,9 @@ export function SettingsView({ prefs, onPrefs, onDone }: Props) {
 
     setStatus({ kind: 'checking' });
     try {
-      if (isNewBranch(branchNames, settings.base)) {
-        await createBranch(client.current!, owner, selected.name, settings.base, selected.defaultBranch);
-      }
-      await call('saveSettings', settings);
-      onPrefs({ ...prefs, settings, hasToken: true });
-      await checkSettings(client.current!, settings);
+      const createFrom = isNewBranch(branchNames, settings.base) ? selected.defaultBranch : null;
+      await call('saveGitHubSettings', settings, createFrom);
+      onPrefs({ settings });
       onDone();
     } catch (error) {
       setStatus({ kind: 'error', messages: [message(error)] });
@@ -265,15 +272,28 @@ export function SettingsView({ prefs, onPrefs, onDone }: Props) {
         </div>
 
         <h2 class="settings__title">GitHub</h2>
+        <p class="hint">
+          GitHub is optional. Opening a pull request sends token files to the repository you choose.
+          Anyone who can view that repository can read the export. TokenSync sends the access token
+          directly to GitHub and saves it in Figma's local storage on this device.{' '}
+          <button type="button" class="link" onClick={() => void call('openUrl', PRIVACY_URL)}>
+            Data and privacy
+          </button>
+        </p>
 
         <div class="field">
           <span>Token</span>
-          {token.mode === 'saved' ? (
+          {token.mode === 'connected' ? (
             <div class="token-saved">
-              <span class="muted">Token saved</span>
-              <button type="button" class="button button--secondary" onClick={() => setToken(startReplace())}>
-                Replace token
-              </button>
+              <span class="muted">Token saved on this device</span>
+              <div class="token-actions">
+                <button type="button" class="button button--secondary" disabled={credentialBusy} onClick={() => setToken(startReplace())}>
+                  Replace token
+                </button>
+                <button type="button" class="button button--secondary" disabled={credentialBusy} onClick={() => void onForgetToken()}>
+                  Forget token
+                </button>
+              </div>
             </div>
           ) : (
             <>
@@ -281,6 +301,8 @@ export function SettingsView({ prefs, onPrefs, onDone }: Props) {
                 <input
                   type="password"
                   autocomplete="off"
+                  aria-label="GitHub personal access token"
+                  disabled={connecting}
                   value={token.draft}
                   placeholder="github_pat_…"
                   onInput={(event) => setToken({ ...token, draft: (event.currentTarget as HTMLInputElement).value })}
@@ -301,15 +323,16 @@ export function SettingsView({ prefs, onPrefs, onDone }: Props) {
                 </button>
               </div>
               <p class="hint">
-                Create a fine-grained token with <b>Contents</b> and <b>Pull requests</b> set to read and write. A token
-                belongs to one owner: for an organization's repositories, pick the organization as the resource owner.{' '}
+                Create a fine-grained token with an expiration date. Select the destination repository and give{' '}
+                <b>Contents</b> and <b>Pull requests</b> read and write access. For an organization repository,
+                pick the organization as the resource owner.{' '}
                 <button type="button" class="link" onClick={() => void call('openUrl', TOKEN_HELP_URL)}>
                   Create a token
                 </button>
               </p>
               {token.canCancel && (
-                <button type="button" class="link field__link" onClick={onKeepToken}>
-                  Keep the saved token
+                <button type="button" class="link field__link" disabled={connecting} onClick={onKeepToken}>
+                  Keep current token
                 </button>
               )}
             </>
@@ -403,11 +426,11 @@ export function SettingsView({ prefs, onPrefs, onDone }: Props) {
       )}
 
       <footer class="footer">
-        <button type="button" class="button button--secondary" onClick={onDone}>
+        <button type="button" class="button button--secondary" disabled={connecting || saving || forgetting} onClick={onDone}>
           Back
         </button>
-        <button type="submit" class="button button--primary" disabled={status.kind === 'checking' || locked || !selected}>
-          {status.kind === 'checking' ? 'Checking…' : 'Save'}
+        <button type="submit" class="button button--primary" disabled={!canSave}>
+          {saving ? 'Checking…' : 'Save'}
         </button>
       </footer>
     </form>

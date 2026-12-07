@@ -51,16 +51,63 @@ in Dev Mode. Output is byte-identical to [`css-to-dtcg`](../css-to-dtcg).
 
 ## GitHub
 
-Settings (gear icon) hold the base font size and walk through the destination step by step: paste a fine-grained
-personal access token with **Contents** and **Pull requests** read/write, then pick the
-owner, the repository and the base branch from what the token can reach, and the folder.
-A fine-grained token belongs to one owner, so create it with the organization as the
-resource owner to reach an organization's repositories. Typing a base branch that doesn't
-exist creates it from the repository's default branch on Save.
+The plugin defaults to downloading to your computer until you choose a destination. To
+publish to GitHub, choose the GitHub destination and select **Connect GitHub**, or open
+Settings with the gear icon. Create an expiring fine-grained personal access token. Set
+the repository's owner or organization as the resource owner. Under **Only select
+repositories**, grant access to the repository you plan to export to. Set **Contents**
+and **Pull requests** to **Read and write**.
+[GitHub's guide to creating tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
 
-The token is stored with `figma.clientStorage` on your machine and is never shown again.
-Each export creates `styles/figma-export-<UTC timestamp>` from the base branch, replaces
-the folder in one commit, and opens a pull request. Nothing changed → nothing is created.
+Paste the token in Settings, then choose the owner, repository, base branch and folder.
+Typing a new base branch name creates the branch from the repository's default branch on
+**Save**. **Open GitHub PR** replaces the target folder in one commit on a branch named
+`styles/figma-export-<UTC timestamp>` and opens a pull request. If the export matches
+the base branch, TokenSync creates no commit, export branch or pull request.
+
+Settings shows **Token saved on this device** after GitHub accepts the token. TokenSync
+reuses it when you reopen the plugin. **Replace token** keeps the saved token if GitHub
+rejects the replacement. **Forget token** removes the local copy and keeps the configured
+destination. To revoke the token on GitHub, delete it there.
+[GitHub's guide to deleting tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#deleting-a-personal-access-token)
+
+## Privacy
+
+**Download** generates DTCG files inside the plugin and saves them to your computer
+without making a network request. Downloaded files remain on your computer until you
+remove them. TokenSync has no operator-hosted backend and collects no analytics or
+telemetry.
+
+GitHub is optional. TokenSync sends your personal access token only to
+`api.github.com` over HTTPS. Opening Settings with a saved token refreshes the GitHub
+repository and branch lists. The plugin's main code makes authenticated requests and
+keeps the saved token out of the user interface. When you choose **Open GitHub PR**, TokenSync sends the
+generated DTCG files to the repository and folder in Settings so GitHub can commit them
+and open a pull request. The files include variable, collection and mode names, token
+values and alias references, resolved values from referenced library variables,
+variable descriptions, and theme metadata. Web code syntax can contribute to the
+exported font-family fallback stack. The PR lists changed paths and omits the Figma
+file title and Figma user name. GitHub associates the activity with your GitHub account.
+
+GitHub stores the export in the selected repository's Git objects, export branch and
+pull request. People with access to a private repository can read the export. Anyone
+can read it in a public repository. Closing a pull request or deleting a file can leave
+copies in Git history, pull request diffs, forks, or clones. The repository owner
+manages access and retention in GitHub, subject to GitHub's policies.
+[GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)
+and [GitHub's guidance on removing data from a repository](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository).
+
+TokenSync saves the token under `github-token` in Figma's `clientStorage` on your
+device. Figma scopes that storage to your user ID and the plugin ID. Figma documents it
+as local storage and offers no secure-keychain guarantee. TokenSync adds no encryption.
+The token remains there until you replace it, forget it, or clear the local storage.
+TokenSync reuses tokens saved by earlier releases under the same plugin ID.
+[Figma clientStorage documentation](https://developers.figma.com/docs/plugins/api/figma-clientStorage/)
+and [Figma's guidance on saving access tokens locally](https://developers.figma.com/docs/plugins/oauth-with-plugins/#saving-the-access-token-locally).
+
+Figma's `clientStorage` also remembers your repository, base branch, folder and export
+destination between runs. Size unit and base font size are saved as shared settings in
+the current Figma file so people exporting that file use the same units.
 
 ## Develop
 
@@ -70,9 +117,16 @@ the folder in one commit, and opens a pull request. Nothing changed → nothing 
     pnpm --filter tokensync test
 
 Import `manifest.json` in Figma desktop (Plugins → Development → Import plugin from
-manifest…). See `docs/manual-test.md` before publishing.
+manifest…). See [the manual test and Figma security disclosure guidance](docs/manual-test.md)
+before publishing.
 
-## Publish to your organization
+## Update the Community listing
+
+Publish updates under the existing TokenSync plugin ID so existing installations retain
+their saved token and export preferences. Follow the [Community update and
+disclosure instructions](docs/manual-test.md#resubmit-the-community-listing).
+
+## Publish a separate organization plugin
 
 1. In Figma, Plugins → Development → the plugin → **Publish**. Figma assigns a plugin id;
    put it in `manifest.json` `"id"` (replacing `export-design-tokens-dev`) and commit.

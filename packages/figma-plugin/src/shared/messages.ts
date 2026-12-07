@@ -1,5 +1,8 @@
+import type { ExportFile } from '../core/files';
 import type { Snapshot } from '../core/snapshot';
 import type { SizeUnit } from '../core/tokens';
+import type { Repo } from '../github/browse';
+import type { PublishResult, PublishStep } from '../github/publish';
 import type { RepoSettings } from '../github/settings';
 
 export type Destination = 'github' | 'computer';
@@ -26,9 +29,12 @@ export interface Methods {
   /** Returns how many variables were changed. */
   applyScopes(changes: ScopeChange[]): number;
   getPrefs(): Prefs;
-  saveSettings(settings: RepoSettings): void;
-  saveToken(token: string): void;
-  getToken(): string | null;
+  connectGitHub(token: string): Repo[];
+  forgetGitHubToken(): void;
+  listGitHubRepos(): Repo[];
+  listGitHubBranches(owner: string, repo: string): string[];
+  saveGitHubSettings(settings: RepoSettings, createFrom: string | null): void;
+  publishToGitHub(settings: RepoSettings, files: ExportFile[]): PublishResult;
   saveDestination(destination: Destination): void;
   saveSizeUnit(sizeUnit: SizeUnit): void;
   saveBaseFontSize(baseFontSize: number): void;
@@ -43,3 +49,4 @@ export type RpcRequest = {
 }[MethodName];
 
 export type RpcResponse = { rpc: 'response'; id: number; result?: unknown; error?: string };
+export type RpcPublishProgress = { rpc: 'publish-progress'; id: number; step: PublishStep };

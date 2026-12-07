@@ -3,9 +3,7 @@ import { useState } from 'preact/hooks';
 import type { BuildResult } from '../core/build-export';
 import type { ExportFile } from '../core/files';
 import type { ScopeFix } from '../core/infer-scopes';
-import type { Snapshot } from '../core/snapshot';
-import { createClient } from '../github/client';
-import { publish, type PublishStep } from '../github/publish';
+import type { PublishStep } from '../github/publish';
 import type { Destination, Prefs } from '../shared/messages';
 import { downloadFile, downloadZip } from './download';
 import { ErrorList } from './ErrorList';
@@ -13,7 +11,7 @@ import { ExportButton } from './ExportButton';
 import { FileList } from './FileList';
 import { GearIcon, RefreshIcon, Spinner } from './icons';
 import { ResultBanner } from './ResultBanner';
-import { call } from './rpc';
+import { call, publishGitHub } from './rpc';
 import { ScopeFixes } from './ScopeFixes';
 import {
   appliedBanner,
@@ -33,8 +31,8 @@ import {
 type Props = {
   build: Build;
   prefs: Prefs;
-  refresh: () => Promise<{ snapshot: Snapshot; result: BuildResult; fixes: ScopeFix[] } | null>;
-  onPrefs: (prefs: Prefs) => void;
+  refresh: () => Promise<{ result: BuildResult; fixes: ScopeFix[] } | null>;
+  onPrefs: (changes: Partial<Prefs>) => void;
   openSettings: () => void;
 };
 
@@ -47,39 +45,29 @@ export function ExportView({ build, prefs, refresh, onPrefs, openSettings }: Pro
 
   const blocker = exportBlocker(build, step !== null);
   const errors = build.status === 'ready' ? uncoveredErrors(build.result.errors, build.fixes) : [];
+  const githubTarget = prefs.destination === 'github' && prefs.hasToken ? prefs.settings : null;
 
   async function onExport() {
     setBanner(null);
-    const fresh = await refresh();
-    if (!fresh || exportBlocker({ status: 'ready', ...fresh }, false)) {
-      return;
-    }
-
-    const action = exportAction({
-      destination: prefs.destination,
-      format,
-      result: fresh.result,
-      settings: prefs.settings,
-      hasToken: prefs.hasToken,
-    });
-
-    if (action.kind === 'open-settings') return openSettings();
-    if (action.kind === 'download-zip') return downloadZip(action.files);
-    if (action.kind === 'download-file') return downloadFile(action.file);
-
-    setStep('reading');
+    if (githubTarget !== null) setStep('reading');
     try {
-      const token = await call('getToken');
-      if (!token || !prefs.settings) {
-        openSettings();
-        return;
-      }
-      const result = await publish(
-        createClient(token),
-        prefs.settings,
-        { files: action.files, fileName: fresh.snapshot.fileName, userName: fresh.snapshot.userName, now: new Date() },
-        setStep,
-      );
+      const fresh = await refresh();
+      if (!fresh || exportBlocker({ status: 'ready', ...fresh }, false)) return;
+
+      const action = exportAction({
+        destination: prefs.destination,
+        format,
+        result: fresh.result,
+        settings: prefs.settings,
+        hasToken: prefs.hasToken,
+      });
+
+      if (action.kind === 'open-settings') return openSettings();
+      if (action.kind === 'download-zip') return downloadZip(action.files);
+      if (action.kind === 'download-file') return downloadFile(action.file);
+      if (githubTarget === null) return openSettings();
+
+      const result = await publishGitHub(githubTarget, action.files, setStep);
       setBanner(resultBanner(result));
     } catch (error) {
       setBanner(errorBanner(error));
@@ -124,7 +112,7 @@ export function ExportView({ build, prefs, refresh, onPrefs, openSettings }: Pro
   }
 
   function onDestination(destination: Destination) {
-    onPrefs({ ...prefs, destination });
+    onPrefs({ destination });
     void call('saveDestination', destination);
   }
 
@@ -144,7 +132,7 @@ export function ExportView({ build, prefs, refresh, onPrefs, openSettings }: Pro
             </button>
           ))}
         </div>
-        <button class="icon-button" aria-label="Settings" title="Settings" onClick={openSettings}>
+        <button class="icon-button" aria-label="Settings" title="Settings" disabled={step !== null} onClick={openSettings}>
           <GearIcon />
         </button>
       </div>
@@ -184,6 +172,12 @@ export function ExportView({ build, prefs, refresh, onPrefs, openSettings }: Pro
 
       {banner && <ResultBanner banner={banner} onOpen={(url) => void call('openUrl', url)} />}
 
+      {githubTarget && (
+        <p id="github-export-details" class="hint export-details">
+          Sends token JSON, including variable values and descriptions, to <b>{githubTarget.repository}</b>.
+          The pull request proposes replacing files in <b>{githubTarget.folder}/</b> on <b>{githubTarget.base}</b>.
+        </p>
+      )}
       <footer class="footer">
         <button class="button button--secondary" onClick={() => void call('close')}>
           Cancel
@@ -191,6 +185,7 @@ export function ExportView({ build, prefs, refresh, onPrefs, openSettings }: Pro
         <ExportButton
           destination={prefs.destination}
           format={format}
+          githubReady={githubTarget !== null}
           disabled={blocker !== null}
           busyText={step ? STEP_TEXT[step] : null}
           onExport={() => void onExport()}

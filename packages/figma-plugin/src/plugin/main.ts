@@ -1,20 +1,27 @@
-import type { Methods, RpcRequest, RpcResponse } from '../shared/messages';
+import type { PublishStep } from '../github/publish';
+import type { Methods, RpcPublishProgress, RpcRequest, RpcResponse } from '../shared/messages';
 import { applyScopes, canEdit } from './scopes';
 import { readSnapshot } from './snapshot';
 import { loadBaseFontSize, loadSizeUnit, saveBaseFontSize, saveSizeUnit } from './file-settings';
-import { loadPrefs, loadToken, saveDestination, saveSettings, saveToken } from './storage';
+import { connectGitHub, listGitHubBranches, listGitHubRepos, publishToGitHub, saveGitHubSettings } from './github';
+import { forgetToken, loadPrefs, saveDestination } from './storage';
 
 type Handlers = {
-  [K in keyof Methods]: (...params: Parameters<Methods[K]>) => ReturnType<Methods[K]> | Promise<ReturnType<Methods[K]>>;
+  [K in keyof Methods]: (
+    ...params: [...Parameters<Methods[K]>, (step: PublishStep) => void]
+  ) => ReturnType<Methods[K]> | Promise<ReturnType<Methods[K]>>;
 };
 
 const handlers: Handlers = {
   getSnapshot: () => readSnapshot(),
   applyScopes: (changes) => applyScopes(changes),
   getPrefs: async () => ({ ...(await loadPrefs()), sizeUnit: loadSizeUnit(), baseFontSize: loadBaseFontSize(), canEdit: canEdit() }),
-  saveSettings: (settings) => saveSettings(settings),
-  saveToken: (token) => saveToken(token),
-  getToken: () => loadToken(),
+  connectGitHub,
+  forgetGitHubToken: forgetToken,
+  listGitHubRepos,
+  listGitHubBranches,
+  saveGitHubSettings,
+  publishToGitHub,
   saveDestination: (destination) => saveDestination(destination),
   saveSizeUnit: (sizeUnit) => saveSizeUnit(sizeUnit),
   saveBaseFontSize: (baseFontSize) => saveBaseFontSize(baseFontSize),
@@ -31,8 +38,13 @@ figma.ui.onmessage = async (message: RpcRequest) => {
 
   const reply: RpcResponse = { rpc: 'response', id: message.id };
   try {
+    if (!Object.prototype.hasOwnProperty.call(handlers, message.method)) throw new Error('Unknown plugin operation.');
     const handler = handlers[message.method] as (...params: unknown[]) => unknown;
-    reply.result = await handler(...message.params);
+    const onStep = (step: PublishStep) => {
+      const progress: RpcPublishProgress = { rpc: 'publish-progress', id: message.id, step };
+      figma.ui.postMessage(progress);
+    };
+    reply.result = await handler(...message.params, onStep);
   } catch (error) {
     reply.error = error instanceof Error ? error.message : String(error);
   }

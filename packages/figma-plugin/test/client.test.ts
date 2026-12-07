@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createClient, encodePath, GitHubError, toError } from '../src/github/client';
 
@@ -37,6 +37,26 @@ describe('createClient', () => {
     const client = createClient('t', async () => json(401, { message: 'Bad credentials' }));
 
     await expect(client.request('GET', '/user')).rejects.toMatchObject({ message: 'GitHub rejected the token.', status: 401 });
+  });
+
+  it('uses the Figma fetch global and recognizes mixed-case rate limit headers', async () => {
+    const reset = new Date(2026, 8, 23, 14, 5);
+    vi.stubGlobal('fetch', async () => ({
+      ok: false,
+      status: 403,
+      statusText: 'Forbidden',
+      headersObject: { 'X-RateLimit-Remaining': '0', 'X-Ratelimit-Reset': String(reset.getTime() / 1000) },
+      json: async () => ({}),
+    }));
+
+    try {
+      await expect(createClient('t').request('GET', '/user')).rejects.toMatchObject({
+        message: 'GitHub rate limit reached; try again at 14:05.',
+        status: 403,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

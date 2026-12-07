@@ -7,6 +7,7 @@ import { destinationLabel, type Format } from './state';
 type Props = {
   destination: Destination;
   format: Format;
+  githubReady: boolean;
   disabled: boolean;
   busyText: string | null;
   onExport: () => void;
@@ -15,7 +16,7 @@ type Props = {
 
 const DESTINATIONS: Destination[] = ['github', 'computer'];
 
-export function ExportButton({ destination, format, disabled, busyText, onExport, onDestination }: Props) {
+export function ExportButton({ destination, format, githubReady, disabled, busyText, onExport, onDestination }: Props) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
@@ -29,17 +30,23 @@ export function ExportButton({ destination, format, disabled, busyText, onExport
   }, [open]);
 
   const github = destination === 'github';
+  const label = github ? (githubReady ? 'Open GitHub PR' : 'Connect GitHub') : 'Download';
 
   return (
     <div ref={root} class={`split ${github ? 'split--github' : 'split--brand'}`}>
-      <button class="split__main" disabled={disabled} onClick={onExport}>
+      <button
+        class="split__main"
+        aria-describedby={githubReady ? 'github-export-details' : undefined}
+        disabled={disabled}
+        onClick={onExport}
+      >
         {busyText ? (
           <>
             <Spinner /> {busyText}
           </>
         ) : (
           <>
-            {github ? <GitHubIcon /> : <DownloadIcon />} Export
+            {github ? <GitHubIcon /> : <DownloadIcon />} {label}
           </>
         )}
       </button>
