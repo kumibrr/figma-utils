@@ -28,8 +28,6 @@ export type SnapshotVariable = {
 };
 
 export type Snapshot = {
-  fileName: string;
-  userName: string | null;
   /** Figma order. */
   collections: SnapshotCollection[];
   variables: SnapshotVariable[];

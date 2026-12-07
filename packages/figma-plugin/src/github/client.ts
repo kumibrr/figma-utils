@@ -10,18 +10,32 @@ export class GitHubError extends Error {
 
 export type GitHubClient = { request<T>(method: string, path: string, body?: unknown): Promise<T> };
 
+type GitHubResponse = Pick<FetchResponse, 'ok' | 'status' | 'statusText' | 'json'> & (
+  | Pick<FetchResponse, 'headersObject'>
+  | { headers: { get(name: string): string | null } }
+);
+type GitHubFetch = (url: string, init: Pick<FetchOptions, 'method' | 'headers'> & { body?: string }) => Promise<GitHubResponse>;
+
 export const encodePath = (value: string) => value.split('/').map(encodeURIComponent).join('/');
 
 const hhmm = (date: Date) => `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 
+function readHeader(response: GitHubResponse, name: string): string | null {
+  if ('headersObject' in response) {
+    const key = Object.keys(response.headersObject).find((key) => key.toLowerCase() === name);
+    return key === undefined ? null : response.headersObject[key];
+  }
+  return response.headers.get(name);
+}
+
 /** Plain-language errors. None of them suggests replacing the token. */
-export async function toError(response: Response): Promise<GitHubError> {
+export async function toError(response: GitHubResponse): Promise<GitHubError> {
   const body = (await response.json().catch(() => ({}))) as { message?: string };
   const { status } = response;
 
-  const rateLimited = status === 429 || (status === 403 && response.headers.get('x-ratelimit-remaining') === '0');
+  const rateLimited = status === 429 || (status === 403 && readHeader(response, 'x-ratelimit-remaining') === '0');
   if (rateLimited) {
-    const reset = Number(response.headers.get('x-ratelimit-reset'));
+    const reset = Number(readHeader(response, 'x-ratelimit-reset'));
     const when = Number.isFinite(reset) && reset > 0 ? `at ${hhmm(new Date(reset * 1000))}` : 'later';
     return new GitHubError(`GitHub rate limit reached; try again ${when}.`, status);
   }
@@ -40,10 +54,10 @@ export async function toError(response: Response): Promise<GitHubError> {
   }
 }
 
-export function createClient(token: string, fetchImpl: typeof fetch = fetch): GitHubClient {
+export function createClient(token: string, fetchImpl: GitHubFetch = fetch): GitHubClient {
   return {
     async request<T>(method: string, path: string, body?: unknown): Promise<T> {
-      let response: Response;
+      let response: GitHubResponse;
       try {
         response = await fetchImpl(`https://api.github.com${path}`, {
           method,

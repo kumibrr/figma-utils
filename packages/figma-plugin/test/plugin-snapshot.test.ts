@@ -51,9 +51,22 @@ function stubFigma(localVariables: TestVariable[], localCollection = collection)
     getVariableByIdAsync: vi.fn<(id: string) => Promise<unknown>>(),
     getVariableCollectionByIdAsync: vi.fn<(id: string) => Promise<unknown>>(),
   };
-  vi.stubGlobal('figma', { root: { name: 'Test file' }, variables: api });
+  vi.stubGlobal('figma', { root: { name: 'Test file' }, currentUser: { name: 'Ada' }, variables: api });
   return api;
 }
+
+describe('readSnapshot', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('omits Figma file and user metadata', async () => {
+    stubFigma([]);
+
+    const snapshot = await readSnapshot();
+
+    expect(snapshot).not.toHaveProperty('fileName');
+    expect(snapshot).not.toHaveProperty('userName');
+  });
+});
 
 describe('library aliases in exports', () => {
   afterEach(() => vi.unstubAllGlobals());

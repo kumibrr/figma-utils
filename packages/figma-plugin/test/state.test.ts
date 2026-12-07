@@ -21,7 +21,7 @@ import {
   startReplace,
   STEP_TEXT,
   fixText,
-  tokenToSave,
+  tokenToConnect,
   uncoveredErrors,
 } from '../src/ui/state';
 import type { Repo } from '../src/github/browse';
@@ -167,17 +167,17 @@ describe('groupErrors', () => {
 });
 
 describe('token field', () => {
-  it('shows "saved" when a token exists and an input otherwise', () => {
-    expect(initialTokenField(true)).toEqual({ mode: 'saved' });
+  it('shows a saved connection when a token exists and an input otherwise', () => {
+    expect(initialTokenField(true)).toEqual({ mode: 'connected' });
     expect(initialTokenField(false)).toEqual({ mode: 'entering', draft: '', canCancel: false });
   });
 
-  it('replacing starts empty, can be cancelled, and only a non-empty draft is saved', () => {
+  it('replacing starts empty, can be cancelled, and requires a non-empty draft', () => {
     expect(startReplace()).toEqual({ mode: 'entering', draft: '', canCancel: true });
-    expect(cancelReplace()).toEqual({ mode: 'saved' });
-    expect(tokenToSave({ mode: 'saved' })).toBeNull();
-    expect(tokenToSave({ mode: 'entering', draft: '   ', canCancel: true })).toBeNull();
-    expect(tokenToSave({ mode: 'entering', draft: ' github_pat_x ', canCancel: true })).toBe('github_pat_x');
+    expect(cancelReplace()).toEqual({ mode: 'connected' });
+    expect(tokenToConnect({ mode: 'connected' })).toBeNull();
+    expect(tokenToConnect({ mode: 'entering', draft: '   ', canCancel: true })).toBeNull();
+    expect(tokenToConnect({ mode: 'entering', draft: ' github_pat_x ', canCancel: true })).toBe('github_pat_x');
   });
 });
 

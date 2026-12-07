@@ -3,7 +3,7 @@ import { encodePath, GitHubError, type GitHubClient } from './client';
 import { normalizeSettings, parseRepository, validateSettings, type RepoSettings } from './settings';
 
 export type PublishStep = 'reading' | 'committing' | 'branching' | 'opening';
-export type PublishInput = { files: ExportFile[]; fileName: string; userName: string | null; now: Date };
+export type PublishInput = { files: ExportFile[]; now: Date };
 export type PublishResult =
   | { kind: 'no-changes'; base: string }
   | { kind: 'opened'; number: number; url: string; branch: string };
@@ -19,11 +19,8 @@ export function branchName(now: Date): string {
   return `styles/figma-export-${date}-${time}`;
 }
 
-export function prBody(input: Pick<PublishInput, 'fileName' | 'userName'>, files: { filename: string; status: string }[]): string {
-  const lines = [
-    `Exported from the Figma file **${input.fileName}** by ${input.userName ?? 'an unknown user'} with TokenSync.`,
-    '',
-  ];
+export function prBody(files: { filename: string; status: string }[]): string {
+  const lines = ['Exported design tokens from Figma with TokenSync.', ''];
   const section = (label: string, statuses: string[]) => {
     const names = files.filter((file) => statuses.includes(file.status)).map((file) => `- \`${file.filename}\``);
     if (names.length > 0) {
@@ -117,7 +114,7 @@ export async function publish(
       title: MESSAGE,
       head: branch,
       base: settings.base,
-      body: prBody(input, compare.files ?? []),
+      body: prBody(compare.files ?? []),
     });
     return { kind: 'opened', number: pr.number, url: pr.html_url, branch };
   } catch (error) {

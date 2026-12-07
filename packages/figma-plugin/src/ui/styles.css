@@ -406,10 +406,21 @@ button {
   color: var(--figma-color-text-secondary);
 }
 
+.export-details {
+  overflow-wrap: anywhere;
+}
+
 .token-saved {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.token-actions {
+  display: flex;
+  gap: 6px;
 }
 
 .spinner {

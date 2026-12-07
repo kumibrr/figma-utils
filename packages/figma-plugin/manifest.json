@@ -6,9 +6,9 @@
   "ui": "dist/index.html",
   "editorType": ["figma", "dev"],
   "capabilities": ["inspect"],
-  "permissions": ["currentuser"],
   "documentAccess": "dynamic-page",
   "networkAccess": {
-    "allowedDomains": ["https://api.github.com"]
+    "allowedDomains": ["https://api.github.com"],
+    "reasoning": "Optional GitHub export uses the GitHub API to list accessible repositories and branches, create branches, and open a pull request with exported design tokens in the selected repository."
   }
 }
